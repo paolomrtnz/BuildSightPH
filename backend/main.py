@@ -10,6 +10,8 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import analytics, explorer, overview
+from .db import MySQLConnection
+from pymysql import MySQLError
 
 app = FastAPI(title="BuildSight PH API")
 logger = logging.getLogger(__name__)
@@ -17,6 +19,14 @@ logger = logging.getLogger(__name__)
 
 def read(operation, *args):
     database_path = os.environ.get("BUILDSIGHT_DB_PATH")
+    mysql_config = os.environ.get("BUILDSIGHT_MYSQL_CONFIG")
+    if mysql_config:
+        try:
+            with closing(MySQLConnection(mysql_config)) as connection:
+                return operation(connection, *args)
+        except (MySQLError, OSError, ValueError) as error:
+            logger.exception("Unable to read the BuildSight PH MySQL database")
+            raise HTTPException(status_code=503, detail="Dashboard database is unavailable.") from error
     if not database_path:
         raise HTTPException(status_code=503, detail="Dashboard database is not configured.")
     try:

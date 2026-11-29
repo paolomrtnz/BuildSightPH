@@ -3,8 +3,8 @@
 BuildSight PH serves the built React frontend and FastAPI API from one origin.
 Use the approved `main` branch and record the exact Git commit for each release.
 Keep the roughly 288 MiB SQLite snapshot on persistent storage outside Git and
-the container image. The application opens it read-only and requires no
-database server or migration.
+the container image for local development and snapshot validation. UST
+production uses the shared MySQL RDS schema described below.
 
 | Setting | Purpose |
 | --- | --- |
@@ -16,6 +16,26 @@ database server or migration.
 Choose an existing Linux host with Docker, a native Linux service, or an approved
 managed host. The managed-host example below uses Render. DNS, TLS, and access
 policy belong to the professor or domain administrator.
+
+## UST production on shared MySQL RDS
+
+Set `BUILDSIGHT_MYSQL_CONFIG` to a private JSON credential file with
+`host`, `port`, `database`, `user`, and `password`. The UST deployment
+uses the existing `2026_3dsa_6_buildsightph` schema and verifies the RDS
+certificate and hostname with `/etc/buildsightph/rds-ca.pem`. Give the
+web process read-only access to this project's schema. Keep the credential
+file outside Git and the release directory.
+
+`deploy/import_mysql.py` imports this release's verified source into an
+empty project schema and records the SHA-256 and row count for each table.
+It checkpoints one table at a time and can resume with the same snapshot
+after an interrupted import. Run it separately with the project loader
+configuration at `/etc/buildsightph/loader.json`. The web process only uses
+the resulting MySQL tables.
+
+Verify the six frontend routes and data readiness on `/api/overview`.
+Before activating a replacement release, exercise project filtering,
+contractor rankings, and material-price month and year-over-year queries.
 
 ## Obtain and verify the SQLite snapshot
 

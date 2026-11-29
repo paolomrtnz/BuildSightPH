@@ -1,5 +1,7 @@
 import sqlite3
 
+from .db import MySQLConnection
+
 VALID_PROGRESS = "parquet_status = 'On-Going' AND preferred_progress_pct BETWEEN 0 AND 100"
 
 REGIONS = """
@@ -14,7 +16,7 @@ def region_scope(region_id: int | None) -> tuple[str, dict]:
     return "WHERE region_id = :region", {"region": region_id}
 
 
-def read_overview(db: sqlite3.Connection, region_id: int | None) -> dict:
+def read_overview(db: sqlite3.Connection | MySQLConnection, region_id: int | None) -> dict:
     where, params = region_scope(region_id)
     return dict(db.execute(f"""
         WITH scope AS (
@@ -33,11 +35,11 @@ def read_overview(db: sqlite3.Connection, region_id: int | None) -> dict:
     """, params).fetchone())
 
 
-def regions(db: sqlite3.Connection) -> list[dict]:
+def regions(db: sqlite3.Connection | MySQLConnection) -> list[dict]:
     return [dict(row) for row in db.execute(REGIONS + " ORDER BY r.region_name")]
 
 
-def regional_comparison(db: sqlite3.Connection) -> list[dict]:
+def regional_comparison(db: sqlite3.Connection | MySQLConnection) -> list[dict]:
     return [dict(row) for row in db.execute(f"""
         WITH geographic AS ({REGIONS})
         SELECT g.region_id, g.region_name, g.psgc_code, COUNT(c.contract_key) AS contract_count,
@@ -49,7 +51,7 @@ def regional_comparison(db: sqlite3.Connection) -> list[dict]:
     """)]
 
 
-def progress_distribution(db: sqlite3.Connection, region_id: int | None) -> list[dict]:
+def progress_distribution(db: sqlite3.Connection | MySQLConnection, region_id: int | None) -> list[dict]:
     where, params = region_scope(region_id)
     rows = db.execute(f"""
         WITH scope AS (
@@ -73,7 +75,7 @@ def literal_pattern(value: str) -> str:
     return f"%{escaped}%"
 
 
-def contract_preview(db: sqlite3.Connection, region_id: int | None, search: str) -> list[dict]:
+def contract_preview(db: sqlite3.Connection | MySQLConnection, region_id: int | None, search: str) -> list[dict]:
     where, params = region_scope(region_id)
     if search:
         where += " AND " if where else "WHERE "

@@ -1,4 +1,6 @@
 import sqlite3
+
+from .db import MySQLConnection
 from typing import Literal
 
 from pydantic import BaseModel, Field, model_validator
@@ -42,11 +44,11 @@ class ProjectFilters(Page):
         return self
 
 
-def project_options(db: sqlite3.Connection) -> dict:
+def project_options(db: sqlite3.Connection | MySQLConnection) -> dict:
     return {
         "statuses": [row[0] for row in db.execute(f"""
             SELECT DISTINCT {STATUS} AS status FROM canonical_contracts AS c
-            WHERE status IS NOT NULL ORDER BY status
+            WHERE {STATUS} IS NOT NULL ORDER BY status
         """)],
         "categories": [dict(row) for row in db.execute("""
             SELECT category_id, category_name FROM project_categories ORDER BY category_name
@@ -57,7 +59,7 @@ def project_options(db: sqlite3.Connection) -> dict:
     }
 
 
-def projects(db: sqlite3.Connection, filters: ProjectFilters) -> dict:
+def projects(db: sqlite3.Connection | MySQLConnection, filters: ProjectFilters) -> dict:
     predicates = []
     params = {}
     conditions = {
@@ -96,13 +98,13 @@ def projects(db: sqlite3.Connection, filters: ProjectFilters) -> dict:
                c.preferred_contract_cost_php AS reported_value_php,
                {STATUS} AS reported_status, {PROGRESS} AS reported_progress_pct
         {PROJECTS} {where}
-        ORDER BY {sort} {filters.direction} NULLS LAST, c.contract_key
+        ORDER BY {sort} IS NULL, {sort} {filters.direction}, c.contract_key
         LIMIT :limit OFFSET :offset
     """, {**params, "limit": filters.page_size, "offset": (filters.page - 1) * filters.page_size})
     return {"total": total, "page": filters.page, "page_size": filters.page_size, "items": [dict(row) for row in rows]}
 
 
-def project_detail(db: sqlite3.Connection, contract_id: str) -> dict | None:
+def project_detail(db: sqlite3.Connection | MySQLConnection, contract_id: str) -> dict | None:
     row = db.execute(f"""
         SELECT c.*, i.contract_id, r.region_name, k.category_name, p.location_raw, p.province_raw,
                p.reported_contractor, p.infrastructure_year, pr.program_name,

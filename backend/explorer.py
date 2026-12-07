@@ -33,6 +33,8 @@ class ProjectFilters(Page):
     max_value: float | None = Field(None, allow_inf_nan=False, ge=0)
     min_progress: float | None = Field(None, ge=0, le=100)
     max_progress: float | None = Field(None, ge=0, le=100)
+    from_year: int | None = Field(None, ge=1000, le=9999)
+    to_year: int | None = Field(None, ge=1000, le=9999)
     sort: Literal["id", "value", "progress", "status"] = "id"
     direction: Literal["asc", "desc"] = "asc"
 
@@ -41,6 +43,8 @@ class ProjectFilters(Page):
         for lower, upper in [(self.min_value, self.max_value), (self.min_progress, self.max_progress)]:
             if lower is not None and upper is not None and lower > upper:
                 raise ValueError("Minimum must be less than or equal to maximum.")
+        if self.from_year is not None and self.to_year is not None and self.from_year > self.to_year:
+            raise ValueError("From year must be less than or equal to To year.")
         return self
 
 
@@ -63,6 +67,8 @@ def projects(db: sqlite3.Connection | MySQLConnection, filters: ProjectFilters) 
     predicates = []
     params = {}
     conditions = {
+        "from_year": "p.infrastructure_year >= :from_year",
+        "to_year": "p.infrastructure_year <= :to_year",
         "region_id": "c.region_id = :region_id",
         "category_id": "p.category_id = :category_id",
         "status": f"{STATUS} = :status",
@@ -88,7 +94,7 @@ def projects(db: sqlite3.Connection | MySQLConnection, filters: ProjectFilters) 
     count_from = "FROM canonical_contracts AS c"
     if "pattern" in params:
         count_from += " JOIN contracts AS i USING (contract_key)"
-    if "category_id" in params:
+    if params.keys() & {"category_id", "from_year", "to_year"}:
         count_from += " JOIN parquet_contract_details AS p USING (contract_key)"
     total = db.execute(f"SELECT COUNT(*) {count_from} {where}", params).fetchone()[0]
     sort = {"id": "i.contract_id", "value": "reported_value_php",

@@ -141,6 +141,15 @@ if (frontend_build / "index.html").is_file():
     if (frontend_build / "maps").is_dir():
         app.mount("/maps", StaticFiles(directory=frontend_build / "maps"), name="maps")
 
+    if (frontend_build / "team").is_dir():
+        app.mount("/team", StaticFiles(directory=frontend_build / "team"), name="team")
+
+    favicon = frontend_build / "favicon.png"
+    if favicon.is_file():
+        @app.get("/favicon.png", include_in_schema=False)
+        def favicon_image():
+            return FileResponse(favicon, media_type="image/png")
+
     @app.get("/", include_in_schema=False)
     @app.get("/projects", include_in_schema=False)
     @app.get("/projects/{contract_id}", include_in_schema=False)

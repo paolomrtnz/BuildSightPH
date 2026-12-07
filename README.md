@@ -77,7 +77,7 @@ port 8000 and run `npm --prefix frontend run dev` in another terminal.
 | `/api/overview/regional-comparison` | | National comparison by reported value and contract count |
 | `/api/overview/progress-distribution` | `region_id` | Five valid-progress buckets |
 | `/api/overview/contracts` | `region_id`, `q` | Up to eight contract records ordered by canonical key |
-| `/api/projects` | Page, size, search, region, contractor, category, status, value/progress bounds, and sort | Canonical records and total matches |
+| `/api/projects` | Page, size, search, region, contractor, category, status, inclusive `from_year` / `to_year`, value/progress bounds, and sort | Canonical records and total matches |
 | `/api/projects/options`, `/api/projects/{contract_id}` | | Available filters and a contract's linked details and source comparison |
 | `/api/contractors`, `/api/contractors/{contractor_id}` | Search, region, pagination, and sorting on the collection | Deduplicated portfolios and individual summaries |
 | `/api/material-prices/groups`, `/api/material-prices` | `group_id`, `start`, `end` on the series | NCR groups, observations, and year-over-year rates |

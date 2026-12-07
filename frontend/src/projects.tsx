@@ -90,6 +90,10 @@ export function Projects() {
               <option value="">Any category</option>
               {options.categories.map(category => <option value={category.category_id} key={category.category_id}>{category.category_name}</option>)}
             </select></label>
+            <label>From year<input name="from_year" type="number" min={1000} max={9999} step={1}
+              inputMode="numeric" defaultValue={params.get('from_year') ?? ''} aria-describedby="year-filter-hint" /></label>
+            <label>To year<input name="to_year" type="number" min={1000} max={9999} step={1}
+              inputMode="numeric" defaultValue={params.get('to_year') ?? ''} aria-describedby="year-filter-hint" /></label>
             {[
               ['min_value', 'Minimum value (₱)'], ['max_value', 'Maximum value (₱)'],
               ['min_progress', 'Minimum reported progress (%)'], ['max_progress', 'Maximum reported progress (%)'],
@@ -107,6 +111,7 @@ export function Projects() {
             <div className="filter-actions"><button type="submit">Apply filters</button> <a href="/projects">Clear filters</a></div>
           </form>
         )}</ApiContent>
+        <p id="year-filter-hint" className="muted year-filter-hint">Year filters use the reported infrastructure year and exclude records with no year. Enter the same year in both fields to select one year.</p>
         {contractor && <p>Showing projects linked to <a href={`/contractors/${encodeURIComponent(contractor)}`}>this contractor</a>.</p>}
       </section>
       <section className="panel">

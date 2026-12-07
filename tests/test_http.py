@@ -26,11 +26,22 @@ class ProductionHTTPTests(unittest.TestCase):
             db.executescript("""
                 CREATE TABLE canonical_contracts (
                     contract_key INTEGER PRIMARY KEY, region_id INTEGER, preferred_contract_cost_php REAL,
-                    parquet_status TEXT, preferred_progress_pct REAL
+                    parquet_status TEXT, preferred_progress_pct REAL, csv_status TEXT,
+                    contract_description TEXT
                 );
                 INSERT INTO canonical_contracts VALUES
-                    (1, 1, 100, 'On-Going', 25), (2, 1, 300, 'On-Going', 75),
-                    (3, 2, 500, 'Completed', 100), (4, 2, 100, 'On-Going', NULL);
+                    (1, 1, 100, 'On-Going', 25, NULL, 'Bridge repairs'),
+                    (2, 1, 300, 'On-Going', 75, NULL, 'Bridge extension'),
+                    (3, 2, 500, 'Completed', 100, NULL, 'Roadworks'),
+                    (4, 2, 100, 'On-Going', NULL, NULL, 'Unknown details');
+                CREATE TABLE contracts (contract_key INTEGER PRIMARY KEY, contract_id TEXT);
+                INSERT INTO contracts VALUES (1, 'A'), (2, 'B'), (3, 'C'), (4, 'D');
+                CREATE TABLE parquet_contract_details (
+                    contract_key INTEGER PRIMARY KEY, category_id INTEGER, infrastructure_year INTEGER
+                );
+                INSERT INTO parquet_contract_details VALUES (1, 10, 2020), (2, 10, 2022), (3, 20, NULL);
+                CREATE TABLE project_categories (category_id INTEGER PRIMARY KEY, category_name TEXT);
+                INSERT INTO project_categories VALUES (10, 'Bridge'), (20, 'Road');
                 CREATE TABLE regions (region_id INTEGER PRIMARY KEY, region_name TEXT);
                 INSERT INTO regions VALUES (1, 'Test region'), (2, 'Central Office');
                 CREATE TABLE dpwh_psgc_region_map (region_id INTEGER PRIMARY KEY, psgc_code TEXT);
@@ -95,6 +106,37 @@ class ProductionHTTPTests(unittest.TestCase):
             urlopen(self.base + "/api/overview?region_id=2", timeout=3)
         self.assertEqual(error.exception.code, 404)
 
+    def project_results(self, query):
+        with urlopen(self.base + "/api/projects" + query, timeout=3) as response:
+            projects = json.load(response)
+        return projects["total"], [row["contract_id"] for row in projects["items"]]
+
+    def test_project_year_filters_include_bounds_and_exclude_unknowns(self):
+        for query, expected in [
+            ("", (4, ["A", "B", "C", "D"])),
+            ("?from_year=2020&to_year=2022", (2, ["A", "B"])),
+            ("?from_year=2022&to_year=2022", (1, ["B"])),
+            ("?from_year=2021", (1, ["B"])),
+            ("?to_year=2021", (1, ["A"])),
+            ("?from_year=2023", (0, [])),
+        ]:
+            with self.subTest(query=query):
+                self.assertEqual(self.project_results(query), expected)
+
+    def test_project_year_with_existing_filters_and_pagination(self):
+        query = ("?from_year=2020&to_year=2022&q=bridge&region_id=1&category_id=10"
+                 "&status=On-Going&min_value=100&max_value=300&min_progress=25&max_progress=75"
+                 "&sort=value&direction=desc&page_size=1")
+        self.assertEqual(self.project_results(query), (2, ["B"]))
+        self.assertEqual(self.project_results(query + "&page=2"), (2, ["A"]))
+
+    def test_invalid_project_year_filters(self):
+        for query in ["from_year=2023&to_year=2020", "from_year=999", "to_year=2020.5", "to_year=10000"]:
+            with self.subTest(query=query), self.assertRaises(HTTPError) as error:
+                urlopen(self.base + "/api/projects?" + query, timeout=3)
+            self.assertEqual(error.exception.code, 422)
+            error.exception.close()
+
     def test_yoy_uses_prior_year_outside_filter(self):
         with urlopen(self.base + "/api/material-prices?start=2026-09&end=2026-09", timeout=3) as response:
             observations = json.load(response)["observations"]
@@ -114,6 +156,21 @@ class ProductionHTTPTests(unittest.TestCase):
                 self.assertTrue(response.read())
         with urlopen(self.base + "/maps/philippines-regions.json", timeout=3) as response:
             self.assertEqual(json.load(response)["type"], "FeatureCollection")
+
+    def test_favicon_link_is_served_as_png(self):
+        with urlopen(self.base + "/", timeout=3) as response:
+            self.assertIn(b'<link rel="icon" type="image/png" href="/favicon.png"', response.read())
+        with urlopen(self.base + "/favicon.png", timeout=3) as response:
+            self.assertEqual(response.headers.get_content_type(), "image/png")
+            self.assertEqual(response.read(), (ROOT / "frontend/public/favicon.png").read_bytes())
+
+    def test_team_portraits_are_served_as_webp(self):
+        for first_name in ("eira", "hannah", "shaun", "paolo", "lucas"):
+            with self.subTest(first_name=first_name), urlopen(
+                f"{self.base}/team/{first_name}.webp", timeout=3
+            ) as response:
+                self.assertEqual(response.headers.get_content_type(), "image/webp")
+                self.assertEqual(response.read(), (ROOT / f"frontend/public/team/{first_name}.webp").read_bytes())
 
     def test_missing_snapshot_does_not_get_created(self):
         missing = self.database.parent / "missing.sqlite"

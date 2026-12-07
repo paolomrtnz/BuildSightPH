@@ -9,14 +9,12 @@ type Coverage = {
   flagged_progress: number;
 };
 
-type TeamMember = { name: string; role: string; portrait?: string };
-
-const team: TeamMember[] = [
-  { name: 'Eira Young', role: 'Project Architect' },
-  { name: 'Hannah Garin', role: 'UI/UX Designer' },
-  { name: 'Shaun Reyes', role: 'Business Strategist' },
-  { name: 'Paolo Martinez', role: 'Web Developer' },
-  { name: 'Lucas Loreto', role: 'Data Analyst' },
+const team = [
+  { name: 'Eira Mae Benita Young', role: 'Project Architect', portrait: '/team/eira.webp' },
+  { name: 'Hannah Fatima Garin', role: 'UI/UX Designer', portrait: '/team/hannah.webp' },
+  { name: 'Shaun Mackenzie Reyes', role: 'Business Strategist', portrait: '/team/shaun.webp' },
+  { name: 'Paolo Enrico Martinez', role: 'Web Developer', portrait: '/team/paolo.webp' },
+  { name: 'Lucas Ian Loreto', role: 'Data Analyst', portrait: '/team/lucas.webp' },
 ];
 
 function Team() {
@@ -26,9 +24,7 @@ function Team() {
       <ul className="team-grid">
         {team.map(({ name, role, portrait }) => (
           <li className="team-card" key={name}>
-            {portrait ? <img className="team-portrait" src={portrait} alt="" loading="lazy" /> : (
-              <span className="team-portrait" aria-hidden="true">{name.split(' ').map(part => part[0]).join('')}</span>
-            )}
+            <img className="team-portrait" src={portrait} alt="" loading="lazy" />
             <h3>{name}</h3>
             <p>{role}</p>
           </li>

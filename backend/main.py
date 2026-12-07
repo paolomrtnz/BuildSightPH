@@ -141,6 +141,9 @@ if (frontend_build / "index.html").is_file():
     if (frontend_build / "maps").is_dir():
         app.mount("/maps", StaticFiles(directory=frontend_build / "maps"), name="maps")
 
+    if (frontend_build / "team").is_dir():
+        app.mount("/team", StaticFiles(directory=frontend_build / "team"), name="team")
+
     @app.get("/", include_in_schema=False)
     @app.get("/projects", include_in_schema=False)
     @app.get("/projects/{contract_id}", include_in_schema=False)

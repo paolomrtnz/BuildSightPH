@@ -157,6 +157,14 @@ class ProductionHTTPTests(unittest.TestCase):
         with urlopen(self.base + "/maps/philippines-regions.json", timeout=3) as response:
             self.assertEqual(json.load(response)["type"], "FeatureCollection")
 
+    def test_team_portraits_are_served_as_webp(self):
+        for first_name in ("eira", "hannah", "shaun", "paolo", "lucas"):
+            with self.subTest(first_name=first_name), urlopen(
+                f"{self.base}/team/{first_name}.webp", timeout=3
+            ) as response:
+                self.assertEqual(response.headers.get_content_type(), "image/webp")
+                self.assertEqual(response.read(), (ROOT / f"frontend/public/team/{first_name}.webp").read_bytes())
+
     def test_missing_snapshot_does_not_get_created(self):
         missing = self.database.parent / "missing.sqlite"
         base = self.start_server(self.database.parent, missing)

@@ -157,6 +157,13 @@ class ProductionHTTPTests(unittest.TestCase):
         with urlopen(self.base + "/maps/philippines-regions.json", timeout=3) as response:
             self.assertEqual(json.load(response)["type"], "FeatureCollection")
 
+    def test_favicon_link_is_served_as_png(self):
+        with urlopen(self.base + "/", timeout=3) as response:
+            self.assertIn(b'<link rel="icon" type="image/png" href="/favicon.png"', response.read())
+        with urlopen(self.base + "/favicon.png", timeout=3) as response:
+            self.assertEqual(response.headers.get_content_type(), "image/png")
+            self.assertEqual(response.read(), (ROOT / "frontend/public/favicon.png").read_bytes())
+
     def test_team_portraits_are_served_as_webp(self):
         for first_name in ("eira", "hannah", "shaun", "paolo", "lucas"):
             with self.subTest(first_name=first_name), urlopen(

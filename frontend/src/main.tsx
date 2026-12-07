@@ -192,9 +192,19 @@ function Dashboard({ initialQuery }: { initialQuery: string }) {
     <>
       <Header query={query} onSearch={setQuery} />
       <main className="shell dashboard">
+        <section className="panel home-intro" aria-labelledby="home-intro-title">
+          <div>
+            <h1 id="home-intro-title">Explore Philippine infrastructure</h1>
+            <p>BuildSight PH brings scattered public infrastructure records into one dashboard, helping contractors, researchers, and other stakeholders find projects and compare recorded activity across regions.</p>
+          </div>
+          <div className="home-intro-actions">
+            <a className="primary-action" href="/projects">Explore Projects</a>
+            <a className="secondary" href="/contractors">Explore Contractors</a>
+          </div>
+        </section>
         <div className="page-heading">
           <div>
-            <h1>Infrastructure overview</h1>
+            <h2 className="overview-title">Infrastructure overview</h2>
             <p className="intro">Historical snapshot of Philippine infrastructure contracts</p>
           </div>
           <ApiContent request={regions}>{rows => (

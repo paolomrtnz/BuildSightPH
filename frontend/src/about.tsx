@@ -9,18 +9,50 @@ type Coverage = {
   flagged_progress: number;
 };
 
+type TeamMember = { name: string; role: string; portrait?: string };
+
+const team: TeamMember[] = [
+  { name: 'Eira Young', role: 'Project Architect' },
+  { name: 'Hannah Garin', role: 'UI/UX Designer' },
+  { name: 'Shaun Reyes', role: 'Business Strategist' },
+  { name: 'Paolo Martinez', role: 'Web Developer' },
+  { name: 'Lucas Loreto', role: 'Data Analyst' },
+];
+
+function Team() {
+  return (
+    <section className="panel" aria-labelledby="team-title">
+      <h2 id="team-title">Meet the Team</h2>
+      <ul className="team-grid">
+        {team.map(({ name, role, portrait }) => (
+          <li className="team-card" key={name}>
+            {portrait ? <img className="team-portrait" src={portrait} alt="" loading="lazy" /> : (
+              <span className="team-portrait" aria-hidden="true">{name.split(' ').map(part => part[0]).join('')}</span>
+            )}
+            <h3>{name}</h3>
+            <p>{role}</p>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 export function About() {
   const coverage = useApi<Coverage>('/api/methodology/coverage');
   return (
     <>
       <div><h1>About BuildSight PH</h1><p className="intro">A UST capstone for descriptive and diagnostic analysis of Philippine infrastructure records.</p></div>
       <section className="panel methodology">
-        <h2>Sources and historical coverage</h2>
+        <h2>Data Coverage</h2>
+        <p>The DPWH historical contracts CSV covers <strong>2016–2025</strong>. The PSA construction materials price index covers <strong>January 2012–September 2026</strong> for the National Capital Region.</p>
+        <p>BuildSight PH uses a fixed historical snapshot of DPWH records. Contract expiry and reported completion dates can extend into future years and do not identify the contract award year.</p>
+        <h3>Sources</h3>
         <ul>
-          <li><a href="https://github.com/csiiiv/dpwh-infra-data-scraper">DPWH infrastructure contracts</a> · historical CSV, 2016–2025.</li>
+          <li><a href="https://github.com/csiiiv/dpwh-infra-data-scraper">DPWH infrastructure contracts</a> · historical CSV.</li>
           <li><a href="https://data.bettergov.ph/datasets/19">DPWH Transparency via BetterGov</a> · project details from the supplied Parquet-derived snapshot.</li>
           <li><a href="https://psa.gov.ph/classification/psgc">PSA Philippine Standard Geographic Code</a> · third quarter of 2026.</li>
-          <li><a href="https://openstat.psa.gov.ph/PXWeb/pxweb/en/DB/DB__2M__PI__RPI/0062M4ACMR1.px/">PSA Construction Materials Retail Price Index</a> · NCR, January 2012–September 2026, 2012 = 100.</li>
+          <li><a href="https://openstat.psa.gov.ph/PXWeb/pxweb/en/DB/DB__2M__PI__RPI/0062M4ACMR1.px/">PSA Construction Materials Retail Price Index</a> · NCR, 2012 = 100.</li>
         </ul>
         <p>The team normalized DPWH contract identifiers, retained source observations, and selected one record per canonical contract for reporting. The 23-table SQLite snapshot holds contract facts, source observations, reference data, linkage, and audit information. The website reads that historical snapshot.</p>
         <ApiContent request={coverage}>{data => (
@@ -51,6 +83,7 @@ export function About() {
         </ul>
         <p>Source agencies: DPWH and PSA. BetterGov and the public DPWH CSV scraper provided copies of source records. Regional geodata credits appear on the Regions page.</p>
       </section>
+      <Team />
     </>
   );
 }

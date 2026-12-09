@@ -18,7 +18,7 @@ import tarfile
 import tempfile
 import time
 import uuid
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import quote
@@ -208,7 +208,8 @@ def download(key, digest, destination):
         region_name="us-east-1", connect_timeout=5, read_timeout=15,
         retries={"mode": "standard", "total_max_attempts": 3},
     )
-    with boto3.client("s3", config=config, endpoint_url="https://s3.us-east-1.amazonaws.com") as s3:
+    client = boto3.client("s3", config=config, endpoint_url="https://s3.us-east-1.amazonaws.com")
+    with closing(client) as s3:
         response = s3.get_object(Bucket=BUCKET, Key=key, ExpectedBucketOwner="173677044880")
         with response["Body"] as source:
             size = response["ContentLength"]

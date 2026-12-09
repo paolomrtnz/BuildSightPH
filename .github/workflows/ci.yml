@@ -5,31 +5,199 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  workflow_dispatch:
 
-permissions:
-  contents: read
+permissions: {}
+
+concurrency:
+  group: ${{ github.ref == 'refs/heads/main' && 'ust-buildsightph-production' || format('buildsight-ci-{0}', github.run_id) }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
 
 jobs:
   build-and-test:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
+    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    outputs:
+      sha256: ${{ steps.package.outputs.sha256 }}
+      run_attempt: ${{ steps.package.outputs.run_attempt }}
     steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-node@v6
+      - uses: actions/checkout@1af3b93b6815bc44a9784bd300feb67ff0d1eeb3 # v6.0.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: '22'
           cache: npm
           cache-dependency-path: frontend/package-lock.json
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: '3.12'
+          python-version: '3.14.4'
           cache: pip
           cache-dependency-path: backend/requirements.txt
       - name: Build React production assets
         run: |
           npm --prefix frontend ci
           npm --prefix frontend run build
-      - name: Install backend dependencies
-        run: python -m pip install -r backend/requirements.txt
-      - name: Check production routes and fixture-backed API
-        run: python -m unittest discover -s tests -p test_http.py -v
+      - name: Install binary wheels and check production routes
+        env:
+          PYTHONDONTWRITEBYTECODE: '1'
+        run: |
+          set -euo pipefail
+          vendor="$RUNNER_TEMP/buildsight-vendor"
+          python -m pip install --only-binary=:all: --no-compile --target "$vendor" -r backend/requirements.txt
+          PYTHONPATH="$vendor" python -m unittest discover -s tests -p test_http.py -v
+      - name: Package the verified runtime
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && github.repository_id == '1454149240'
+        id: package
+        run: |
+          set -euo pipefail
+          python .github/scripts/package_buildsight.py \
+            --vendor "$RUNNER_TEMP/buildsight-vendor" --out artifact/buildsightph.tar.gz
+          echo "sha256=$(sha256sum artifact/buildsightph.tar.gz | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+          echo "run_attempt=$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: steps.package.outcome == 'success'
+        with:
+          name: buildsightph-package-${{ github.run_attempt }}
+          path: artifact/buildsightph.tar.gz
+          if-no-files-found: error
+          retention-days: 1
+
+  deploy:
+    needs: build-and-test
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && github.repository_id == '1454149240'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    env:
+      AWS_REGION: us-east-1
+      AWS_MAX_ATTEMPTS: '2'
+      RELEASE_BUCKET: msi-ust-paid-sites-173677044880-us-east-1
+      INSTANCE_ID: i-068efaae507c5294d
+      DOCUMENT_NAME: UST-BuildSightPH-DeployProduction
+      EXPECTED_SHA256: ${{ needs.build-and-test.outputs.sha256 }}
+    steps:
+      - name: Require a build from this attempt
+        env:
+          PACKAGE_ATTEMPT: ${{ needs.build-and-test.outputs.run_attempt }}
+        run: |
+          if [[ "$PACKAGE_ATTEMPT" != "$GITHUB_RUN_ATTEMPT" ]]; then
+            echo 'The release must be rebuilt for this attempt. Use Re-run all jobs.' | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+      - name: Download package from isolated build job
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: buildsightph-package-${{ github.run_attempt }}
+          path: artifact
+      - name: Verify package digest and identity
+        id: release
+        run: |
+          set -euo pipefail
+          [[ "$EXPECTED_SHA256" =~ ^[0-9a-f]{64}$ ]]
+          printf '%s  %s\n' "$EXPECTED_SHA256" artifact/buildsightph.tar.gz | sha256sum --check --status
+          python3 - <<'PY'
+          import json
+          import os
+          import tarfile
+
+          expected = {
+              "format": 1,
+              "project": "buildsightph",
+              "repository_id": "1454149240",
+              "revision": os.environ["GITHUB_SHA"],
+              "ref": "refs/heads/main",
+              "run_id": os.environ["GITHUB_RUN_ID"],
+              "run_attempt": os.environ["GITHUB_RUN_ATTEMPT"],
+          }
+          with tarfile.open("artifact/buildsightph.tar.gz", "r:gz") as archive:
+              manifest = archive.getmember("manifest.json")
+              if not manifest.isfile() or manifest.size > 1024:
+                  raise SystemExit("Invalid release manifest")
+              with archive.extractfile(manifest) as stream:
+                  if json.load(stream) != expected:
+                      raise SystemExit("Release manifest does not match this run attempt")
+          PY
+          echo "artifact_key=paid-sites/buildsightph/1454149240/releases/${GITHUB_SHA}/${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}.tar.gz" >> "$GITHUB_OUTPUT"
+      - name: Configure AWS credentials with OIDC
+        uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          role-to-assume: arn:aws:iam::173677044880:role/ust-buildsightph-github
+          aws-region: us-east-1
+          allowed-account-ids: '173677044880'
+          role-session-name: buildsightph-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Create immutable artifact object
+        env:
+          ARTIFACT_KEY: ${{ steps.release.outputs.artifact_key }}
+        run: |
+          set -euo pipefail
+          digest_b64="$(printf '%s' "$EXPECTED_SHA256" | xxd -r -p | base64 -w0)"
+          uploaded_digest="$(aws s3api put-object --if-none-match '*' \
+            --bucket "$RELEASE_BUCKET" --key "$ARTIFACT_KEY" \
+            --body artifact/buildsightph.tar.gz --checksum-algorithm SHA256 \
+            --checksum-sha256 "$digest_b64" --query 'ChecksumSHA256' --output text)"
+          [[ "$uploaded_digest" == "$digest_b64" ]]
+      - name: Confirm main head and start deployment via SSM
+        id: ssm
+        env:
+          ARTIFACT_KEY: ${{ steps.release.outputs.artifact_key }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          head_sha="$(gh api "repos/${GITHUB_REPOSITORY}/branches/main" --jq .commit.sha)"
+          [[ "$head_sha" =~ ^[0-9a-f]{40}$ ]]
+          if [[ "$head_sha" != "$GITHUB_SHA" ]]; then
+            echo 'Deployment skipped because the packaged revision is no longer the head of main.' | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          command_id="$(aws ssm send-command --instance-ids "$INSTANCE_ID" --document-name "$DOCUMENT_NAME" \
+            --parameters "ArtifactKey=$ARTIFACT_KEY,Sha256=$EXPECTED_SHA256,Revision=$GITHUB_SHA,RunId=$GITHUB_RUN_ID,RunAttempt=$GITHUB_RUN_ATTEMPT" \
+            --timeout-seconds 600 --query 'Command.CommandId' --output text)"
+          [[ "$command_id" =~ ^[0-9a-f-]{36}$ ]]
+          echo "command_id=$command_id" >> "$GITHUB_OUTPUT"
+          echo "SSM command $command_id submitted." | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Verify activation through SSM
+        if: steps.ssm.outputs.command_id != ''
+        env:
+          COMMAND_ID: ${{ steps.ssm.outputs.command_id }}
+        run: |
+          set -euo pipefail
+          deadline=$((SECONDS + 900))
+          while (( SECONDS < deadline )); do
+            if ! result="$(aws ssm get-command-invocation --command-id "$COMMAND_ID" \
+              --instance-id "$INSTANCE_ID" --cli-connect-timeout 5 --cli-read-timeout 10 --output json 2>&1)"; then
+              case "$result" in
+                *InvocationDoesNotExist*|*Throttl*|*ServiceUnavailable*) sleep 10; continue ;;
+                *) echo 'SSM status lookup failed.' | tee -a "$GITHUB_STEP_SUMMARY"; exit 1 ;;
+              esac
+            fi
+            status="$(jq -r '.Status' <<< "$result")"
+            phase="$(jq -r '[.StandardOutputContent // "" | split("\n")[] | select(test("^DEPLOY_STATUS=(activated|already-active|stale|failed-(input|lock|preflight|head|download|artifact|stage|canary|activate|rollback|cleanup))$"))] | last // ""' <<< "$result")"
+            case "$status" in
+              Success)
+                case "$phase" in
+                  'DEPLOY_STATUS=activated'|'DEPLOY_STATUS=already-active')
+                    echo "$phase" | tee -a "$GITHUB_STEP_SUMMARY"; exit 0 ;;
+                  'DEPLOY_STATUS=stale')
+                    echo 'DEPLOY_STATUS=stale. The host skipped this release after it was superseded.' | tee -a "$GITHUB_STEP_SUMMARY"; exit 0 ;;
+                  *) echo 'SSM completed without a verified release status.' | tee -a "$GITHUB_STEP_SUMMARY"; exit 1 ;;
+                esac
+                ;;
+              Pending|InProgress|Delayed|Cancelling) sleep 10 ;;
+              Failed|Cancelled|TimedOut|Undeliverable|Terminated)
+                echo "SSM deployment ended with status $status. $phase" | tee -a "$GITHUB_STEP_SUMMARY"; exit 1 ;;
+              *) echo 'SSM returned an unexpected deployment status.' | tee -a "$GITHUB_STEP_SUMMARY"; exit 1 ;;
+            esac
+          done
+          echo "SSM polling deadline reached. Check command $COMMAND_ID before retrying." | tee -a "$GITHUB_STEP_SUMMARY"
+          exit 1

@@ -37,6 +37,36 @@ Verify the six frontend routes and data readiness on `/api/overview`.
 Before activating a replacement release, exercise project filtering,
 contractor rankings, and material-price month and year-over-year queries.
 
+## Automatic UST production deployment
+
+On `main` pushes, [Application CI](https://github.com/paolomrtnz/BuildSightPH/actions/workflows/ci.yml)
+builds the frontend with the lockfile, installs Linux CPython 3.14.4 wheels, and
+runs the HTTP checks with an isolated fixture. A separate job publishes the
+verified artifact through GitHub OIDC to the project path in the existing
+private S3 bucket. It invokes the fixed `UST-BuildSightPH-DeployProduction`
+command on the shared UST EC2 instance in `us-east-1`. Pull requests run build
+and tests. They have no deployment role.
+
+The host validates the artifact, checks the latest `main` revision, and stages
+it with the existing read-only MySQL settings. The `buildsightph.service` unit
+runs as `buildsightph` on loopback port `18186` behind the existing HTTPS site.
+Its `/srv/buildsightph/current` symlink selects the active release.
+`/etc/buildsightph/app.json` is loaded through systemd credentials. Setup and
+updates to the trusted, root-owned runner are managed separately from releases.
+
+The runner verifies the app and its API before and after activation. A failed
+activation rolls back to the previous release. Retention keeps the current and
+previous automatic releases locally. The existing bucket expires deployment
+artifacts after 30 days. Schema changes and snapshot imports require a separate
+reviewed database operation.
+
+For a deployment failure, look at the failed phase and SSM command ID in the
+Actions job summary. After correcting the cause, push a fix to `main` or use
+**Run workflow** for `main`. To retry a failed run, use **Re-run all jobs** so
+the artifact and deploy jobs share the same attempt. To roll back a successful
+release, revert the application change on `main` or ask the EC2 operator to
+restore the previous verified release.
+
 ## Obtain and verify the SQLite snapshot
 
 1. Download the

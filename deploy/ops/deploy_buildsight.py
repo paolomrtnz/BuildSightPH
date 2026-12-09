@@ -362,12 +362,19 @@ def frontend_proof(release):
 
 
 def response(port, path):
-    result = command(
-        "/usr/bin/curl", "-q", "--silent", "--fail", "--noproxy", "*",
-        "--proto", "=http", "--max-redirs", "0", "--connect-timeout", "1",
-        "--max-time", "8", "--max-filesize", str(MAX_RESPONSE), "--write-out", "\n%{response_code}",
-        f"http://127.0.0.1:{port}{quote(path, safe='/?=_-')}", timeout=10,
-    ).stdout
+    budget = 36 if path.startswith("/api/") else 8
+    route = path.split("?", 1)[0]
+    if route.startswith("/assets/"):
+        route = "frontend module"
+    try:
+        result = command(
+            "/usr/bin/curl", "-q", "--silent", "--fail", "--noproxy", "*",
+            "--proto", "=http", "--max-redirs", "0", "--connect-timeout", "1",
+            "--max-time", str(budget), "--max-filesize", str(MAX_RESPONSE), "--write-out", "\n%{response_code}",
+            f"http://127.0.0.1:{port}{quote(path, safe='/?=_-')}", timeout=budget + 2,
+        ).stdout
+    except subprocess.CalledProcessError as error:
+        raise DeploymentError(f"HTTP health check failed for {route} (curl {error.returncode})") from None
     require(result.endswith(b"\n200") and len(result) <= MAX_RESPONSE + 4, "Unexpected HTTP response")
     return result[:-4]
 
